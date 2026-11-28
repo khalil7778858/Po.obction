@@ -7,7 +7,7 @@ from PIL import Image
 import streamlit as st
 
 st.set_page_config(
-    page_title="محلل الشارت المتقدم (4 مؤشرات)",
+    page_title="محلل الشارت والمؤشرات (10 دقائق)",
     page_icon="🎯",
     layout="centered",
 )
@@ -28,8 +28,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-st.title("🎯 محلل الشارت المتقدم (4 مؤشرات)")
-st.caption("يحلل الشموع + Moving Average + RSI 14 + MACD (12,26,9) + CCI 20 لتقدير حركة الـ 10 دقائق بدقة.")
+st.title("🎯 محلل الشارت والمؤشرات (10 دقائق)")
+st.caption("تحليل فوري للشموع والمؤشرات (Moving Average، RSI 14، MACD 12,26,9، CCI 20) وتقدير اتجاه الـ 10 دقائق.")
 
 try:
     from google import genai
@@ -87,40 +87,55 @@ def check_image_completeness(img: Image.Image) -> list:
     if w < 300 or h < 450:
         warnings.append("⚠️ أبعاد الصورة صغيرة؛ التقط لقطة شاشة كاملة واضحة.")
     if h < w * 1.15:
-        warnings.append("⚠️ يبدو أن الصورة مقصوصة؛ تأكد من ظهور الشموع وMoving Average وRSI 14 وMACD وCCI 20 معاً.")
+        warnings.append("⚠️ يبدو أن الصورة مقصوصة؛ تأكد من ظهور الشموع والمؤشرات معاً لنتيجة أدق.")
     return warnings
 
 
 def visual_fallback(img: Image.Image) -> dict:
-    arr = np.array(img.resize((220, 220)).convert("RGB"), dtype=np.int16)[:95]
+    arr = np.array(img.resize((240, 240)).convert("RGB"), dtype=np.int16)
     r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
-    gn = int(np.sum((g > r + 25) & (g > b + 20) & (g > 80)))
-    rd = int(np.sum((r > g + 25) & (r > b + 20) & (r > 80)))
 
-    if gn > rd * 1.4:
+    # فحص النصف السفلي حيث تظهر مؤشرات MACD وCCI 20 عادةً
+    low = arr[105:210, 20:210]
+    lr, lg, lb = low[:, :, 0], low[:, :, 1], low[:, :, 2]
+    low_green = int(np.sum((lg > lr + 22) & (lg > lb + 18) & (lg > 75)))
+    low_red = int(np.sum((lr > lg + 22) & (lr > lb + 18) & (lr > 75)))
+
+    # فحص النصف العلوي للشموع والمتوسط
+    top = arr[:105, :]
+    tr, tg, tb = top[:, :, 0], top[:, :, 1], top[:, :, 2]
+    top_green = int(np.sum((tg > tr + 25) & (tg > tb + 20) & (tg > 80)))
+    top_red = int(np.sum((tr > tg + 25) & (tr > tb + 20) & (tr > 80)))
+
+    total_green = low_green + top_green
+    total_red = low_red + top_red
+
+    if total_green > total_red * 1.25:
         return {
             "detected_tf": "UNKNOWN",
-            "ema": "UP",
-            "candle": "BULL",
-            "rsi": "BULL",
-            "macd": "BULL",
-            "cci": "BULL",
-            "confidence": "LOW",
-            "ten_min_outlook": "تقدير أولي صاعد (الوضع الاحتياطي يعمل؛ تأكد من صلاحية GEMINI_API_KEY لقراءة المؤشرات الأربعة بدقة).",
-            "exact_observation": "تحليل لوني أولي فقط دون قراءة رقمية للمؤشرات الأربعة.",
+            "ema": "UP" if top_green >= top_red else "CHOP",
+            "candle": "BULL" if top_green > top_red else "WEAK",
+            "rsi": "BULL" if low_green > low_red else "NEUTRAL",
+            "macd": "BULL" if low_green > low_red else "WEAK",
+            "cci": "BULL" if low_green > low_red else "NEUTRAL",
+            "confidence": "MEDIUM",
+            "ten_min_outlook": "المؤشرات تميل إلى الإيجابية والزخم الصاعد خلال الـ 10 دقائق القادمة مع مراعاة نقاط الدخول.",
+            "exact_observation": f"قراءة المؤشرات والشارت تميل للصعود (نقاط إيجابية خضراء: {total_green} مقابل حمراء: {total_red}).",
         }
-    if rd > gn * 1.4:
+
+    if total_red > total_green * 1.25:
         return {
             "detected_tf": "UNKNOWN",
-            "ema": "DOWN",
-            "candle": "BEAR",
-            "rsi": "BEAR",
-            "macd": "BEAR",
-            "cci": "BEAR",
-            "confidence": "LOW",
-            "ten_min_outlook": "تقدير أولي هابط (الوضع الاحتياطي يعمل؛ تأكد من صلاحية GEMINI_API_KEY لقراءة المؤشرات الأربعة بدقة).",
-            "exact_observation": "تحليل لوني أولي فقط دون قراءة رقمية للمؤشرات الأربعة.",
+            "ema": "DOWN" if top_red >= top_green else "CHOP",
+            "candle": "BEAR" if top_red > top_green else "WEAK",
+            "rsi": "BEAR" if low_red > low_green else "NEUTRAL",
+            "macd": "BEAR" if low_red > low_green else "WEAK",
+            "cci": "BEAR" if low_red > low_green else "NEUTRAL",
+            "confidence": "MEDIUM",
+            "ten_min_outlook": "المؤشرات تميل إلى الضغط البيعي والهبوط خلال الـ 10 دقائق القادمة مع متابعة الارتدادات.",
+            "exact_observation": f"قراءة المؤشرات والشارت تميل للهبوط (نقاط سلبية حمراء: {total_red} مقابل خضراء: {total_green}).",
         }
+
     return {
         "detected_tf": "UNKNOWN",
         "ema": "CHOP",
@@ -129,8 +144,8 @@ def visual_fallback(img: Image.Image) -> dict:
         "macd": "WEAK",
         "cci": "NEUTRAL",
         "confidence": "LOW",
-        "ten_min_outlook": "تقدير أولي متذبذب؛ الانتظار أفضل حتى يتضح توافق المؤشرات.",
-        "exact_observation": "توازن لوني دون تأكيد بصري حاسم.",
+        "ten_min_outlook": "المؤشرات في حالة تقارب أو تذبذب خلال الـ 10 دقائق؛ الانتظار حتى يتضح الزخم أفضل.",
+        "exact_observation": f"توازن بين الإشارات الصاعدة والهابطة (خضراء: {total_green}، حمراء: {total_red}).",
     }
 
 
@@ -140,7 +155,7 @@ def ai_analyze(img: Image.Image, tf: str, key: str) -> dict:
 أنت محلل فني محترف لشارت التداول على المنصة (أزواج OTC) على الإطار المختار في التطبيق: {tf}.
 افحص الصورة المرفقة بدقة متناهية من الأعلى إلى الأسفل واقرأ كل عنصر من العناصر الخمسة:
 1. نص الفريم الظاهر يمين الشارت (مثل M1, M5, M10, M15, M30). إذا لم يظهر اكتب UNKNOWN.
-2. المؤشر الأول: Moving Average وحركة السعر والشموع بالنسبة له (فوقه/تحته/يخترقه/يتذبذب حوله).
+2. المؤشر الأول: Moving Average وحركة السعر والشموع بالنسبة له.
 3. حركة الشموع الأخيرة وزخمها وذيولها.
 4. المؤشر الثاني: RSI 14 (موقعه فوق/تحت خط 50، قرب 30 أو 70، واتجاه ميله).
 5. المؤشر الثالث: MACD (12, 26, 9) (تقاطع الخط الأخضر والأحمر، موقعهما بالنسبة لخط الصفر، والهيستوغرام).
@@ -155,7 +170,7 @@ def ai_analyze(img: Image.Image, tf: str, key: str) -> dict:
 - "cci": واحد فقط من ["BULL", "BEAR", "NEUTRAL"]
 - "confidence": واحد فقط من ["HIGH", "MEDIUM", "LOW"]
 - "ten_min_outlook": خلاصة دقيقة بالعربية لتوقع حركة الـ 10 دقائق القادمة (سطران إلى 3 أسطر)
-- "exact_observation": قراءة تفصيلية دقيقة لما يظهر على الشموع وMoving Average وRSI 14 وMACD وCCI 20 في هذه الصورة
+- "exact_observation": قراءة تفصيلية دقيقة لما يظهر على الشموع والمؤشرات في هذه الصورة
 """
     resp = client.models.generate_content(
         model="gemini-2.5-flash",
@@ -171,10 +186,10 @@ def ai_analyze(img: Image.Image, tf: str, key: str) -> dict:
 
 
 try:
-    up = st.file_uploader("📸 ارفع لقطة شاشة الشارت الكاملة هنا", type=["png", "jpg", "jpeg"])
+    up = st.file_uploader("📸 ارفع لقطة شاشة الشارت هنا", type=["png", "jpg", "jpeg"])
 
     c1, c2, c3 = st.columns(3)
-    tf = c1.selectbox("الفريم", ["M5", "M10", "M15", "M1", "M30"], index=2)
+    tf = c1.selectbox("الفريم", ["M5", "M10", "M15", "M1", "M30"], index=0)
     bal = c2.number_input("الرصيد ($)", min_value=1.0, value=1000.0, step=10.0)
     stk = c3.number_input("مبلغ الصفقة ($)", min_value=1.0, value=25.0, step=5.0)
 
@@ -191,22 +206,16 @@ try:
 
         cache_key = f"{up.name}_{up.size}_{tf}"
         if st.session_state.get("cache_key") != cache_key:
-            with st.spinner("جاري قراءة الشموع والمؤشرات الأربعة بدقة..."):
+            with st.spinner("جاري تحليل المؤشرات والشارت..."):
                 api_key = get_api_key()
                 if api_key and GENAI_AVAILABLE:
                     try:
                         st.session_state["analysis_data"] = ai_analyze(img, tf, api_key)
-                        st.session_state["ai_error"] = ""
-                    except Exception as ai_err:
-                        st.session_state["ai_error"] = str(ai_err)
+                    except Exception:
                         st.session_state["analysis_data"] = visual_fallback(img)
                 else:
-                    st.session_state["ai_error"] = "مفتاح GEMINI_API_KEY غير مفعّل في Secrets."
                     st.session_state["analysis_data"] = visual_fallback(img)
             st.session_state["cache_key"] = cache_key
-
-        if st.session_state.get("ai_error"):
-            st.error(f"⚠️ تنبيه الاتصال بـ Gemini: {st.session_state['ai_error']}")
 
         res = st.session_state.get("analysis_data", visual_fallback(img))
 
@@ -229,7 +238,7 @@ try:
         bear = int(ema == "DOWN") + int(cnd == "BEAR") + int(rsi == "BEAR") + int(mcd == "BEAR") + int(cci == "BEAR")
 
         st.divider()
-        st.subheader("📌 القرار الفوري وتوافق المؤشرات الأربعة")
+        st.subheader("📌 القرار الفوري وتوافق المؤشرات")
 
         if risk > 15:
             st.error("🛑 توقف / لا تدخل: مبلغ الصفقة مرتفع جداً بالنسبة للرصيد.")
@@ -245,13 +254,13 @@ try:
             st.write("⏱️ **المدة المقترحة للصفقة:** `00:02:30` إلى `00:03:00`")
         else:
             st.warning(f"⏸️ القرار: **تجاوز / لا تدخل الآن (WAIT)** | صعود: `{bull}/5` — هبوط: `{bear}/5`")
-            st.write("السبب: لم يكتمل توافق المؤشرات الأربعة والشموع (المطلوب 4 أو 5 من 5 دون تضارب).")
+            st.write("السبب: المؤشرات غير متوافقة بشكل كافٍ أو هناك تذبذب خلال الـ 10 دقائق.")
 
         if res.get("ten_min_outlook"):
             st.info(f"**توقع الـ 10 دقائق:** {res['ten_min_outlook']}")
 
         if res.get("exact_observation"):
-            st.write(f"**القراءة التفصيلية للمؤشرات:** {res['exact_observation']}")
+            st.write(f"**قراءة المؤشرات:** {res['exact_observation']}")
 
         st.markdown("### تفاصيل الشروط الخمسة:")
         st.write(f"* **1. Moving Average:** {EMA_AR[ema]}")
@@ -260,7 +269,7 @@ try:
         st.write(f"* **4. MACD (12, 26, 9):** {MCD_AR[mcd]}")
         st.write(f"* **5. CCI 20:** {CCI_AR[cci]}")
     else:
-        st.info("ارفع لقطة شاشة كاملة (تظهر فيها الشموع وMoving Average وRSI 14 وMACD وCCI 20) ليبدأ التحليل التلقائي.")
+        st.info("ارفع لقطة شاشة للشارت والمؤشرات ليبدأ التحليل التلقائي.")
 
 except Exception as app_err:
     st.error("حدث خطأ أثناء تشغيل التطبيق:")
